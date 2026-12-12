@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Website Summarizer &amp; LLM Experiment Workbench</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #19233d;
+      --border: #2a3759;
+      --text: #e8eefc;
+      --muted: #98a8cc;
+      --accent: #5b8cff;
+      --accent-2: #2dd4bf;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --ok: #34d399;
+      --mono: "Cascadia Code", "Fira Code", Consolas, monospace;
+      --sans: "Inter", "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #18254a, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(11, 16, 32, 0.8);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 3px; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: rgba(52, 211, 153, 0.45); color: var(--ok); }
+    .badge.warn { border-color: rgba(251, 191, 36, 0.45); color: var(--warn); }
+
+    nav.tabs {
+      display: flex;
+      gap: 8px;
+      padding: 14px 28px 0;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-bottom: none;
+      padding: 10px 16px;
+      border-radius: 10px 10px 0 0;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .tab-btn.active {
+      background: var(--panel);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 24px 28px 60px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    textarea { font-family: var(--mono); font-size: 0.82rem; resize: vertical; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+
+    .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), #3b6ef5);
+      color: white;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 14px;
+      border-radius: 9px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat-box .k { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-box .v { font-size: 1.25rem; font-weight: 700; margin-top: 4px; color: var(--accent-2); }
+
+    .summary-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .summary-card pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--sans);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      background: var(--bg);
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      font-size: 0.74rem;
+      font-family: var(--mono);
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; background: var(--panel-2); position: sticky; top: 0; }
+    .table-wrap { overflow-x: auto; max-height: 460px; border: 1px solid var(--border); border-radius: 10px; }
+
+    .bar-track { background: var(--bg); border-radius: 6px; height: 10px; width: 120px; overflow: hidden; display: inline-block; vertical-align: middle; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+    .checkbox-group { display: flex; flex-wrap: wrap; gap: 10px; }
+    .check-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .check-chip input { width: auto; margin: 0; }
+    .error-banner { color: var(--err); background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.4); padding: 10px 12px; border-radius: 8px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Website Summarizer &amp; LLM Experiment Workbench</h1>
+      <div class="subtitle">Compare Cloud (Gemini / Groq) vs Local (Ollama), measure tiktoken budgets, temperature &amp; prompts, and benchmark 5 free web models.</div>
+    </div>
+    <div class="badges" id="status-badges"></div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="summarize">1. Cloud vs Local Summarizer</button>
+    <button class="tab-btn" data-tab="experiments">2. Prompt / Temp / Token Lab</button>
+    <button class="tab-btn" data-tab="web-compare">3. Free Web Models (5-Way)</button>
+    <button class="tab-btn" data-tab="setup">4. Environment &amp; tiktoken</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: SUMMARIZE -->
+    <section id="tab-summarize" class="tab-pane active">
+      <div class="card">
+        <div class="grid-2">
+          <div>
+            <label for="sum-url">Website URL (or local file path)</label>
+            <input id="sum-url" type="text" placeholder="https://en.wikipedia.org/wiki/Large_language_model" />
+          </div>
+          <div>
+            <label for="sum-prompt">Prompt Strategy</label>
+            <select id="sum-prompt"></select>
+          </div>
+        </div>
+        <div style="margin-top: 12px;">
+          <label for="sum-raw">Or Paste Webpage Text / HTML directly (used if URL is blank)</label>
+          <textarea id="sum-raw" rows="3" placeholder="Optional: paste article text or HTML here if testing offline..."></textarea>
+        </div>
+
+        <div class="grid-3" style="margin-top: 14px;">
+          <div>
+            <label for="sum-temp">Temperature: <span id="sum-temp-val">0.3</span></label>
+            <input id="sum-temp" type="range" min="0" max="1.5" step="0.1" value="0.3" />
+          </div>
+          <div>
+            <label for="sum-in-cap">Input Token Budget (tiktoken)</label>
+            <input id="sum-in-cap" type="number" value="2000" min="100" step="100" />
+          </div>
+          <div>
+            <label for="sum-out-cap">Max Output Tokens</label>
+            <input id="sum-out-cap" type="number" value="300" min="30" step="20" />
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-top: 14px;">
+          <div class="card" style="margin:0; padding:12px;">
+            <label><input type="checkbox" id="use-ollama" checked style="width:auto;" /> Local: Ollama</label>
+            <input id="ollama-model" type="text" value="llama3.2:3b" placeholder="llama3.2:3b" />
+          </div>
+          <div class="card" style="margin:0; padding:12px;">
+            <label><input type="checkbox" id="use-cloud" checked style="width:auto;" /> Cloud Provider</label>
+            <div style="display:flex; gap:6px;">
+              <select id="cloud-provider" style="width:42%;">
+                <option value="gemini">Gemini</option>
+                <option value="groq">Groq</option>
+                <option value="mock">Mock</option>
+              </select>
+              <input id="cloud-model" type="text" value="gemini-2.5-flash" />
+            </div>
+          </div>
+          <div class="card" style="margin:0; padding:12px;">
+            <label for="cloud-key">Cloud API Key (optional if set in .env)</label>
+            <input id="cloud-key" type="password" placeholder="AIza... or gsk_..." />
+          </div>
+        </div>
+
+        <div class="row-actions">
+          <button class="primary" id="btn-summarize">Run Side-by-Side Summary</button>
+          <span id="sum-status" style="font-size:0.85rem; color:var(--muted);"></span>
+        </div>
+      </div>
+
+      <div id="sum-page-stats" class="stat-strip" style="display:none;"></div>
+      <div id="sum-results" class="grid-2"></div>
+    </section>
+
+    <!-- TAB 2: EXPERIMENTS -->
+    <section id="tab-experiments" class="tab-pane">
+      <div class="card">
+        <div class="grid-2">
+          <div>
+            <label for="exp-url">Target Website URL</label>
+            <input id="exp-url" type="text" placeholder="https://en.wikipedia.org/wiki/Large_language_model" />
+          </div>
+          <div>
+            <label for="exp-repeats">Temperature Repeats (for Jaccard stability)</label>
+            <input id="exp-repeats" type="number" value="2" min="1" max="5" />
+          </div>
+        </div>
+        <div class="grid-3" style="margin-top:12px;">
+          <div>
+            <label for="exp-temps">Temperatures (comma-separated)</label>
+            <input id="exp-temps" type="text" value="0.0, 0.3, 0.7, 1.2" />
+          </div>
+          <div>
+            <label for="exp-in-caps">Input Token Budgets</label>
+            <input id="exp-in-caps" type="text" value="400, 1200, 2500" />
+          </div>
+          <div>
+            <label for="exp-out-caps">Output Max Tokens</label>
+            <input id="exp-out-caps" type="text" value="80, 200, 400" />
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <label>Prompts to Sweep</label>
+          <div id="exp-prompts-list" class="checkbox-group"></div>
+        </div>
+        <div class="row-actions">
+          <button class="primary" id="btn-experiment">Run Controlled Experiment Sweep</button>
+          <span id="exp-status" style="font-size:0.85rem; color:var(--muted);">Uses the Local + Cloud providers selected in Tab 1.</span>
+        </div>
+      </div>
+
+      <div id="exp-output"></div>
+    </section>
+
+    <!-- TAB 3: FREE WEB MODELS -->
+    <section id="tab-web-compare" class="tab-pane">
+      <div class="card">
+        <div class="grid-3">
+          <div>
+            <label for="web-url">Website URL</label>
+            <input id="web-url" type="text" placeholder="https://example.com/article" />
+          </div>
+          <div>
+            <label for="web-prompt">Standardized Prompt</label>
+            <select id="web-prompt"></select>
+          </div>
+          <div>
+            <label for="web-in-cap">Input Token Budget</label>
+            <input id="web-in-cap" type="number" value="2000" min="100" step="100" />
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="primary" id="btn-gen-pack">Generate Identical Prompt Pack</button>
+          <button class="secondary" id="btn-copy-pack">Copy Prompt</button>
+          <span id="web-pack-meta" style="font-size:0.85rem; color:var(--muted);"></span>
+        </div>
+        <div style="margin-top:12px;">
+          <label for="web-pack-text">Exact Prompt + Extracted Content (paste identically into all 5 free web apps)</label>
+          <textarea id="web-pack-text" rows="6" readonly></textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Paste Outputs from the 5 Free Web Models</h3>
+        <div id="web-inputs" class="grid-2"></div>
+        <div class="row-actions">
+          <button class="primary" id="btn-score-web">Score &amp; Compare All 5 Models</button>
+        </div>
+      </div>
+
+      <div id="web-score-output"></div>
+    </section>
+
+    <!-- TAB 4: SETUP -->
+    <section id="tab-setup" class="tab-pane">
+      <div class="card">
+        <h3 style="margin-top:0;">Local &amp; Cloud Setup Status</h3>
+        <div id="setup-details"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">Quick tiktoken Token Inspector</h3>
+        <label for="tk-input">Paste any text to see exact tiktoken counts</label>
+        <textarea id="tk-input" rows="4" placeholder="Paste text here..."></textarea>
+        <div class="row-actions">
+          <button class="secondary" id="btn-tokenize">Count Tokens</button>
+          <span id="tk-result" style="font-family:var(--mono); font-size:0.85rem; color:var(--accent-2);"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let appStatus = null;
+    let lastWebPack = null;
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    document.getElementById('sum-temp').addEventListener('input', e => {
+      document.getElementById('sum-temp-val').textContent = e.target.value;
+    });
+
+    document.getElementById('cloud-provider').addEventListener('change', e => {
+      const m = document.getElementById('cloud-model');
+      if (e.target.value === 'gemini') m.value = 'gemini-2.5-flash';
+      else if (e.target.value === 'groq') m.value = 'llama-3.1-8b-instant';
+      else m.value = 'mock-summarizer-v1';
+    });
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    function getSelectedProviders() {
+      const list = [];
+      if (document.getElementById('use-ollama').checked) {
+        list.push({ provider: 'ollama', model: document.getElementById('ollama-model').value.trim() });
+      }
+      if (document.getElementById('use-cloud').checked) {
+        list.push({
+          provider: document.getElementById('cloud-provider').value,
+          model: document.getElementById('cloud-model').value.trim()
+        });
+      }
+      const key = document.getElementById('cloud-key').value.trim();
+      const cloudProv = document.getElementById('cloud-provider').value;
+      return {
+        providers: list,
+        gemini_key: cloudProv === 'gemini' ? key : '',
+        groq_key: cloudProv === 'groq' ? key : ''
+      };
+    }
+
+    async function loadStatus() {
+      const res = await fetch('/api/status');
+      appStatus = await res.json();
+
+      const badges = [];
+      badges.push(`<span class="badge ${appStatus.tiktoken_installed ? 'ok' : 'warn'}">tiktoken: ${appStatus.tiktoken_installed ? appStatus.default_encoding : 'fallback'}</span>`);
+      badges.push(`<span class="badge ${appStatus.ollama.reachable ? 'ok' : 'warn'}">Ollama: ${appStatus.ollama.reachable ? (appStatus.ollama.models.length + ' model(s)') : 'offline'}</span>`);
+      badges.push(`<span class="badge ${appStatus.gemini_configured ? 'ok' : ''}">Gemini key: ${appStatus.gemini_configured ? 'ready' : 'not in .env'}</span>`);
+      badges.push(`<span class="badge ${appStatus.groq_configured ? 'ok' : ''}">Groq key: ${appStatus.groq_configured ? 'ready' : 'not in .env'}</span>`);
+      document.getElementById('status-badges').innerHTML = badges.join('');
+
+      if (appStatus.ollama.reachable && appStatus.ollama.models.length > 0) {
+        document.getElementById('ollama-model').value = appStatus.ollama.models[0];
+      }
+
+      const sumPrompt = document.getElementById('sum-prompt');
+      const webPrompt = document.getElementById('web-prompt');
+      const expPrompts = document.getElementById('exp-prompts-list');
+      sumPrompt.innerHTML = '';
+      webPrompt.innerHTML = '';
+      expPrompts.innerHTML = '';
+
+      appStatus.prompts.forEach(p => {
+        sumPrompt.innerHTML += `<option value="${esc(p.key)}" ${p.key === 'bullets' ? 'selected' : ''}>${esc(p.label)}</option>`;
+        webPrompt.innerHTML += `<option value="${esc(p.key)}" ${p.key === 'bullets' ? 'selected' : ''}>${esc(p.label)}</option>`;
+        expPrompts.innerHTML += `<label class="check-chip"><input type="checkbox" class="exp-prompt-cb" value="${esc(p.key)}" checked /> ${esc(p.label)}</label>`;
+      });
+
+      const webInputs = document.getElementById('web-inputs');
+      webInputs.innerHTML = appStatus.free_web_models.map(m => `
+        <div class="summary-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${esc(m.name)}</strong>
+            <a href="${esc(m.url)}" target="_blank" style="color:var(--accent-2); font-size:0.8rem;">Open Site ↗</a>
+          </div>
+          <textarea class="web-resp-input" data-id="${esc(m.id)}" data-name="${esc(m.name)}" rows="5" placeholder="Paste ${esc(m.name)} summary here..."></textarea>
+        </div>
+      `).join('');
+
+      document.getElementById('setup-details').innerHTML = `
+        <div class="stat-strip">
+          <div class="stat-box"><div class="k">tiktoken</div><div class="v">${appStatus.tiktoken_installed ? 'Exact (' + esc(appStatus.default_encoding) + ')' : 'Fallback'}</div></div>
+          <div class="stat-box"><div class="k">Ollama</div><div class="v">${appStatus.ollama.reachable ? 'Running' : 'Not Running'}</div></div>
+          <div class="stat-box"><div class="k">Local Models</div><div class="v">${appStatus.ollama.models.length}</div></div>
+          <div class="stat-box"><div class="k">Cloud Keys</div><div class="v">${(appStatus.gemini_configured || appStatus.groq_configured) ? 'Configured' : 'Paste in Tab 1'}</div></div>
+        </div>
+        <p style="color:var(--muted); font-size:0.88rem; line-height:1.6;">
+          <strong>Pulled Ollama models:</strong> ${appStatus.ollama.models.length ? esc(appStatus.ollama.models.join(', ')) : 'None detected. Start Ollama and run <code>ollama pull llama3.2:3b</code>.'}<br/>
+          <strong>Free Cloud Keys:</strong> Create a free <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent-2)">Google AI Studio Gemini key</a> or <a href="https://console.groq.com/keys" target="_blank" style="color:var(--accent-2)">Groq key</a> and put it in <code>.env</code> (or paste in Tab 1).
+        </p>
+      `;
+    }
+
+    document.getElementById('btn-summarize').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-summarize');
+      const status = document.getElementById('sum-status');
+      const provCfg = getSelectedProviders();
+      btn.disabled = true;
+      status.textContent = 'Fetching page & running models...';
+      try {
+        const res = await fetch('/api/summarize', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            source: document.getElementById('sum-url').value,
+            raw_text: document.getElementById('sum-raw').value,
+            prompt_key: document.getElementById('sum-prompt').value,
+            temperature: parseFloat(document.getElementById('sum-temp').value),
+            max_input_tokens: parseInt(document.getElementById('sum-in-cap').value, 10),
+            max_output_tokens: parseInt(document.getElementById('sum-out-cap').value, 10),
+            ...provCfg
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Request failed');
+
+        const p = data.page;
+        const statsDiv = document.getElementById('sum-page-stats');
+        statsDiv.style.display = 'grid';
+        statsDiv.innerHTML = `
+          <div class="stat-box"><div class="k">Raw HTML Tokens</div><div class="v">${p.raw_html_tokens}</div></div>
+          <div class="stat-box"><div class="k">Clean Text Tokens</div><div class="v">${p.clean_tokens}</div></div>
+          <div class="stat-box"><div class="k">Boilerplate Cut</div><div class="v">${p.noise_reduction_pct}%</div></div>
+          <div class="stat-box"><div class="k">Clean Words</div><div class="v">${p.clean_words}</div></div>
+        `;
+
+        document.getElementById('sum-results').innerHTML = data.runs.map(r => `
+          <div class="summary-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>${esc(r.provider.toUpperCase())} · ${esc(r.model)}</strong>
+              <span class="badge ${r.error ? 'warn' : (r.format_compliant ? 'ok' : 'warn')}">${r.error ? 'Error' : (r.format_compliant ? 'Format OK' : esc(r.format_note))}</span>
+            </div>
+            ${r.error ? `<div class="error-banner">${esc(r.error)}</div>` : `<pre>${esc(r.output_text)}</pre>`}
+            <div class="pill-row">
+              <span class="pill">latency: ${r.latency_sec}s</span>
+              <span class="pill">tps: ${r.tokens_per_sec ?? '—'}</span>
+              <span class="pill">in: ${r.actual_input_tokens} tk</span>
+              <span class="pill">out: ${r.tiktoken_output_tokens} tk</span>
+              <span class="pill">provider_out: ${r.provider_output_tokens ?? '—'}</span>
+              <span class="pill">TTR: ${r.lexical_diversity}</span>
+              <span class="pill">retention: ${r.keyword_retention}</span>
+              <span class="pill">bigram: ${r.bigram_source_overlap}</span>
+            </div>
+          </div>
+        `).join('');
+        status.textContent = 'Done.';
+      } catch (err) {
+        status.textContent = 'Error: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-experiment').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-experiment');
+      const status = document.getElementById('exp-status');
+      const provCfg = getSelectedProviders();
+      const prompts = Array.from(document.querySelectorAll('.exp-prompt-cb:checked')).map(c => c.value);
+      const temps = document.getElementById('exp-temps').value.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+      const inCaps = document.getElementById('exp-in-caps').value.split(',').map(s => s.trim()).filter(Boolean);
+      const outCaps = document.getElementById('exp-out-caps').value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
+
+      btn.disabled = true;
+      status.textContent = 'Running sweep across prompts, temperatures, and token budgets (this may take a minute)...';
+      try {
+        const res = await fetch('/api/experiment', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            source: document.getElementById('exp-url').value || document.getElementById('sum-url').value,
+            raw_text: document.getElementById('sum-raw').value,
+            prompts,
+            temperatures: temps,
+            input_budgets: inCaps,
+            output_budgets: outCaps,
+            repeats: parseInt(document.getElementById('exp-repeats').value, 10),
+            ...provCfg
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Experiment failed');
+
+        const s = data.summary;
+        const maxOut = Math.max(1, ...data.records.map(r => r.tiktoken_output_tokens || 0));
+
+        let html = `
+          <div class="card">
+            <h3 style="margin-top:0;">Provider Summary &amp; Saved Artifacts</h3>
+            <p style="font-size:0.84rem; color:var(--muted);">Saved JSON: <code>${esc(data.artifacts.json)}</code> · CSV: <code>${esc(data.artifacts.csv)}</code> · Report: <code>${esc(data.artifacts.markdown)}</code></p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Model</th><th>OK/Total</th><th>Avg Latency</th><th>Avg TPS</th><th>Avg Out Tokens</th><th>Format Compliance</th><th>Keyword Retention</th></tr></thead>
+              <tbody>
+                ${s.provider_stats.map(ps => `<tr>
+                  <td><strong>${esc(ps.model_id)}</strong></td>
+                  <td>${ps.successful_runs}/${ps.total_runs}</td>
+                  <td>${ps.avg_latency_sec ?? '—'}s</td>
+                  <td>${ps.avg_tokens_per_sec ?? '—'}</td>
+                  <td>${ps.avg_output_tokens ?? '—'}</td>
+                  <td>${ps.format_compliance_rate ?? '—'}</td>
+                  <td>${ps.avg_keyword_retention ?? '—'}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top:0;">Temperature Consistency (Pairwise Jaccard Similarity)</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Provider</th><th>Model</th><th>Temp</th><th>Runs</th><th>Similarity (1.0 = deterministic)</th></tr></thead>
+              <tbody>
+                ${s.temperature_repeatability.map(t => `<tr>
+                  <td>${esc(t.provider)}</td>
+                  <td>${esc(t.model)}</td>
+                  <td>${t.temperature}</td>
+                  <td>${t.runs}</td>
+                  <td><div class="bar-track"><div class="bar-fill" style="width:${Math.round((t.pairwise_jaccard_similarity || 0) * 100)}%"></div></div> ${t.pairwise_jaccard_similarity ?? '—'}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-top:0;">All Sweep Runs (${data.records.length} runs)</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Sweep</th><th>Provider</th><th>Prompt</th><th>Temp</th><th>In Tk</th><th>Max Out</th><th>Out Tk</th><th>TTR</th><th>Retention</th><th>Compliant</th></tr></thead>
+              <tbody>
+                ${data.records.map(r => `<tr>
+                  <td>${esc(r.experiment_type)}</td>
+                  <td>${esc(r.provider)}:${esc(r.model)}</td>
+                  <td><code>${esc(r.prompt_key)}</code></td>
+                  <td>${r.temperature}</td>
+                  <td>${r.actual_input_tokens}</td>
+                  <td>${r.max_output_tokens}</td>
+                  <td><div class="bar-track"><div class="bar-fill" style="width:${Math.round((r.tiktoken_output_tokens / maxOut) * 100)}%"></div></div> ${r.tiktoken_output_tokens}</td>
+                  <td>${r.lexical_diversity}</td>
+                  <td>${r.keyword_retention}</td>
+                  <td>${r.error ? 'ERR' : (r.format_compliant ? 'YES' : 'NO (' + esc(r.format_note) + ')')}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>
+        `;
+        document.getElementById('exp-output').innerHTML = html;
+        status.textContent = 'Experiment complete.';
+      } catch (err) {
+        status.textContent = 'Error: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-gen-pack').addEventListener('click', async () => {
+      const res = await fetch('/api/web-pack', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          source: document.getElementById('web-url').value || document.getElementById('sum-url').value,
+          raw_text: document.getElementById('sum-raw').value,
+          prompt_key: document.getElementById('web-prompt').value,
+          max_input_tokens: parseInt(document.getElementById('web-in-cap').value, 10)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error); return; }
+      lastWebPack = data;
+      document.getElementById('web-pack-text').value = data.combined_prompt;
+      document.getElementById('web-pack-meta').textContent = `Ready! Input tokens: ${data.actual_input_tokens} (truncated=${data.truncated})`;
+    });
+
+    document.getElementById('btn-copy-pack').addEventListener('click', async () => {
+      const txt = document.getElementById('web-pack-text').value;
+      if (!txt) return;
+      await navigator.clipboard.writeText(txt);
+      document.getElementById('web-pack-meta').textContent = 'Copied prompt to clipboard!';
+    });
+
+    document.getElementById('btn-score-web').addEventListener('click', async () => {
+      if (!lastWebPack) { alert('Generate the prompt pack first.'); return; }
+      const responses = Array.from(document.querySelectorAll('.web-resp-input')).map(el => ({
+        id: el.dataset.id,
+        name: el.dataset.name,
+        response_text: el.value
+      }));
+      const res = await fetch('/api/web-score', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          prompt_key: lastWebPack.prompt_key,
+          actual_input_tokens: lastWebPack.actual_input_tokens,
+          source_text_for_scoring: lastWebPack.source_text_for_scoring,
+          responses
+        })
+      });
+      const data = await res.json();
+      document.getElementById('web-score-output').innerHTML = `
+        <div class="card">
+          <h3 style="margin-top:0;">5-Way Free Web Model Scorecard</h3>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Model</th><th>Status</th><th>tiktoken Tokens</th><th>Words</th><th>Lexical Diversity</th><th>Keyword Retention</th><th>Bigram Overlap</th><th>Format Compliance</th></tr></thead>
+            <tbody>
+              ${data.results.map(r => r.status === 'scored' ? `<tr>
+                <td><strong>${esc(r.name)}</strong></td>
+                <td>Scored</td>
+                <td>${r.tiktoken_tokens}</td>
+                <td>${r.word_count}</td>
+                <td>${r.lexical_diversity}</td>
+                <td>${r.keyword_retention}</td>
+                <td>${r.bigram_source_overlap}</td>
+                <td>${r.format_compliant ? 'YES' : 'NO'} (${esc(r.format_note)})</td>
+              </tr>` : `<tr><td>${esc(r.name)}</td><td colspan="7" style="color:var(--muted);">Pending (paste response above)</td></tr>`).join('')}
+            </tbody>
+          </table></div>
+        </div>
+      `;
+    });
+
+    document.getElementById('btn-tokenize').addEventListener('click', async () => {
+      const res = await fetch('/api/tokenize', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ text: document.getElementById('tk-input').value })
+      });
+      const d = await res.json();
+      document.getElementById('tk-result').textContent =
+        `${d.tokens} tokens | ${d.words} words | ${d.characters} chars | ${d.chars_per_token} chars/token (${d.encoding}, exact=${d.is_exact})`;
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>
