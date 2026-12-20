@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 
 from server import WorkbenchHandler
@@ -173,6 +174,16 @@ class SummarizerTests(unittest.TestCase):
                 self.assertEqual(len(sum_data["runs"]), 1)
                 self.assertIsNone(sum_data["runs"][0]["error"])
                 self.assertGreater(sum_data["runs"][0]["tiktoken_output_tokens"], 0)
+
+            bad_key_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/save-key",
+                data=json.dumps({"provider": "unknown", "api_key": "abc"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_key_req, timeout=5)
+            self.assertEqual(ctx.exception.code, 400)
         finally:
             server.shutdown()
             server.server_close()

@@ -5,7 +5,9 @@ from __future__ import annotations
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -14,7 +16,8 @@ try:
 
     load_dotenv()
 except ImportError:
-    pass
+    def load_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+        return False
 
 from src.experiments import run_experiment_suite, run_single
 from src.fetcher import extract_from_html, fetch_page
@@ -56,6 +59,7 @@ def _resolve_page(body: dict):
 
 
 def _build_providers_from_payload(body: dict, encoding: str):
+    load_dotenv(override=True)
     providers = []
     specs = body.get("providers") or []
     gemini_key = (body.get("gemini_key") or "").strip() or None
@@ -116,6 +120,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/status":
+            load_dotenv(override=True)
             env = detect_environment()
             env["tiktoken_installed"] = HAS_TIKTOKEN
             env["default_encoding"] = DEFAULT_ENCODING
@@ -236,6 +241,36 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                         "is_exact": res.is_exact,
                     }
                 )
+                return
+
+            if parsed.path == "/api/save-key":
+                provider = (body.get("provider") or "").strip().lower()
+                api_key = (body.get("api_key") or "").strip()
+                if provider not in ("gemini", "groq"):
+                    raise ValueError("Provider must be 'gemini' or 'groq'.")
+                if not api_key or "\n" in api_key or "\r" in api_key:
+                    raise ValueError("Enter a valid single-line API key.")
+                env_var = "GEMINI_API_KEY" if provider == "gemini" else "GROQ_API_KEY"
+                env_path = Path(__file__).parent / ".env"
+                if env_path.exists():
+                    lines = env_path.read_text(encoding="utf-8").splitlines()
+                else:
+                    example = Path(__file__).parent / ".env.example"
+                    lines = example.read_text(encoding="utf-8").splitlines() if example.exists() else []
+                pattern = re.compile(rf"^\s*{env_var}\s*=")
+                updated = False
+                new_lines = []
+                for line in lines:
+                    if pattern.match(line):
+                        new_lines.append(f"{env_var}={api_key}")
+                        updated = True
+                    else:
+                        new_lines.append(line)
+                if not updated:
+                    new_lines.append(f"{env_var}={api_key}")
+                env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+                os.environ[env_var] = api_key
+                self._send_json({"saved": True, "provider": provider, "env_var": env_var})
                 return
 
             self._send_json({"error": "Unknown API endpoint"}, status=HTTPStatus.NOT_FOUND)

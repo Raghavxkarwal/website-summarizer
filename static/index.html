@@ -250,7 +250,8 @@
         <div class="grid-3" style="margin-top: 14px;">
           <div class="card" style="margin:0; padding:12px;">
             <label><input type="checkbox" id="use-ollama" checked style="width:auto;" /> Local: Ollama</label>
-            <input id="ollama-model" type="text" value="llama3.2:3b" placeholder="llama3.2:3b" />
+            <input id="ollama-model" type="text" list="ollama-models-list" value="llama3.2:3b" placeholder="llama3.2:3b" />
+            <datalist id="ollama-models-list"></datalist>
           </div>
           <div class="card" style="margin:0; padding:12px;">
             <label><input type="checkbox" id="use-cloud" checked style="width:auto;" /> Cloud Provider</label>
@@ -258,14 +259,17 @@
               <select id="cloud-provider" style="width:42%;">
                 <option value="gemini">Gemini</option>
                 <option value="groq">Groq</option>
-                <option value="mock">Mock</option>
+                <option value="mock">Mock (Offline)</option>
               </select>
               <input id="cloud-model" type="text" value="gemini-2.5-flash" />
             </div>
           </div>
           <div class="card" style="margin:0; padding:12px;">
             <label for="cloud-key">Cloud API Key (optional if set in .env)</label>
-            <input id="cloud-key" type="password" placeholder="AIza... or gsk_..." />
+            <div style="display:flex; gap:6px;">
+              <input id="cloud-key" type="password" placeholder="AIza... or gsk_..." />
+              <button type="button" class="secondary" id="btn-save-key" style="white-space:nowrap;">Save .env</button>
+            </div>
           </div>
         </div>
 
@@ -393,11 +397,44 @@
       document.getElementById('sum-temp-val').textContent = e.target.value;
     });
 
-    document.getElementById('cloud-provider').addEventListener('change', e => {
+    function syncCloudModelDefault(prov) {
       const m = document.getElementById('cloud-model');
-      if (e.target.value === 'gemini') m.value = 'gemini-2.5-flash';
-      else if (e.target.value === 'groq') m.value = 'llama-3.1-8b-instant';
+      if (prov === 'gemini') m.value = 'gemini-2.5-flash';
+      else if (prov === 'groq') m.value = 'llama-3.1-8b-instant';
       else m.value = 'mock-summarizer-v1';
+    }
+
+    document.getElementById('cloud-provider').addEventListener('change', e => {
+      syncCloudModelDefault(e.target.value);
+    });
+
+    document.getElementById('cloud-key').addEventListener('input', e => {
+      const v = e.target.value.trim();
+      const cp = document.getElementById('cloud-provider');
+      if (v.startsWith('AIza') && cp.value !== 'gemini') {
+        cp.value = 'gemini';
+        syncCloudModelDefault('gemini');
+      } else if (v.startsWith('gsk_') && cp.value !== 'groq') {
+        cp.value = 'groq';
+        syncCloudModelDefault('groq');
+      }
+    });
+
+    document.getElementById('btn-save-key').addEventListener('click', async () => {
+      const status = document.getElementById('sum-status');
+      const cp = document.getElementById('cloud-provider').value;
+      const key = document.getElementById('cloud-key').value.trim();
+      if (!key) { status.textContent = 'Paste a Gemini or Groq API key first.'; return; }
+      if (cp !== 'gemini' && cp !== 'groq') { status.textContent = 'Select Gemini or Groq before saving key.'; return; }
+      const res = await fetch('/api/save-key', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ provider: cp, api_key: key })
+      });
+      const data = await res.json();
+      if (!res.ok) { status.textContent = 'Error: ' + (data.error || 'Could not save key'); return; }
+      status.textContent = `Saved ${data.env_var} to .env!`;
+      await loadStatus();
     });
 
     function esc(str) {
@@ -436,7 +473,22 @@
       document.getElementById('status-badges').innerHTML = badges.join('');
 
       if (appStatus.ollama.reachable && appStatus.ollama.models.length > 0) {
-        document.getElementById('ollama-model').value = appStatus.ollama.models[0];
+        const dl = document.getElementById('ollama-models-list');
+        dl.innerHTML = appStatus.ollama.models.map(m => `<option value="${esc(m)}"></option>`).join('');
+        const preferred = ['llama3.2:1b', 'qwen2.5:0.5b', 'llama3.2:3b'].find(p => appStatus.ollama.models.includes(p));
+        document.getElementById('ollama-model').value = preferred || appStatus.ollama.models[0];
+      }
+
+      const cp = document.getElementById('cloud-provider');
+      if (appStatus.gemini_configured) {
+        cp.value = 'gemini';
+        syncCloudModelDefault('gemini');
+      } else if (appStatus.groq_configured) {
+        cp.value = 'groq';
+        syncCloudModelDefault('groq');
+      } else if (!document.getElementById('cloud-key').value.trim()) {
+        cp.value = 'mock';
+        syncCloudModelDefault('mock');
       }
 
       const sumPrompt = document.getElementById('sum-prompt');
@@ -545,6 +597,12 @@
       const temps = document.getElementById('exp-temps').value.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
       const inCaps = document.getElementById('exp-in-caps').value.split(',').map(s => s.trim()).filter(Boolean);
       const outCaps = document.getElementById('exp-out-caps').value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
+
+      if (!provCfg.providers.length) { status.textContent = 'Select at least one Local or Cloud provider in Tab 1.'; return; }
+      if (!prompts.length || !temps.length || !inCaps.length || !outCaps.length) {
+        status.textContent = 'Ensure at least one prompt, temperature, input budget, and output budget are set.';
+        return;
+      }
 
       btn.disabled = true;
       status.textContent = 'Running sweep across prompts, temperatures, and token budgets (this may take a minute)...';
