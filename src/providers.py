@@ -69,7 +69,7 @@ class OllamaProvider(BaseProvider):
         self,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
-        timeout: int = 180,
+        timeout: int = 300,
         encoding_name: str = DEFAULT_ENCODING,
     ):
         super().__init__(
@@ -455,7 +455,7 @@ def detect_environment(ollama_base_url: Optional[str] = None) -> dict:
     base = (ollama_base_url or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")).rstrip("/")
     ollama_status = {"reachable": False, "base_url": base, "models": [], "error": None}
     try:
-        resp = requests.get(f"{base}/api/tags", timeout=1.5)
+        resp = requests.get(f"{base}/api/tags", timeout=5)
         resp.raise_for_status()
         models = [m.get("name") for m in (resp.json().get("models") or []) if m.get("name")]
         ollama_status["reachable"] = True
